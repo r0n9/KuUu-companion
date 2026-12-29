@@ -66,6 +66,8 @@ final class SettingsModel: ObservableObject {
         if let audioCaptureStatus { audioCapture = audioCaptureStatus() }
         let running = Watchdog.isRunning
         if running != watchdogRunning { watchdogRunning = running }
+        let enabled = store.config.shouldRunWatchdog
+        if enabled != watchdogEnabled { watchdogEnabled = enabled }
         let off = PhysicalDisplays.pending != nil
         if off != physicalOff { physicalOff = off }
         let login = SMAppService.mainApp.status == .enabled
@@ -114,14 +116,16 @@ final class SettingsModel: ObservableObject {
     func toggleDisablePhysical(_ on: Bool) {
         disablePhysical = on
         setDisablePhysical?(on)
+        watchdogEnabled = store.config.shouldRunWatchdog
         Log.info("设置：自动软关闭物理屏 → \(on ? "开" : "关")")
         if !on && expanded == .fallback {
             withAnimation { expanded = nil }
             onLayoutChanged?()
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.refresh() }
     }
 
-    /// 只有在这里开启，看门狗才会安装为 LaunchAgent 并加载；关闭即卸载
+    /// 显式切换看门狗开关并持久化（覆盖「跟随软关闭默认开启」的缺省行为）
     func toggleWatchdog(_ on: Bool) {
         watchdogEnabled = on
         store.config.watchdogEnabled = on
@@ -381,7 +385,7 @@ struct FallbackPanel: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
 
-            Card(icon: "shield.lefthalf.filled", title: "守护助手", tag: "可选") {
+            Card(icon: "shield.lefthalf.filled", title: "守护助手", tag: "默认开启") {
                 Text("打开后，守护助手会在后台每 5 秒检查所有屏幕。遇到下面任一情况，它会自动把屏幕点亮：")
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 3) {

@@ -22,6 +22,7 @@ final class Coordinator {
     var onShowAudioRecovery: (() -> Void)?
     var onSwitchingNotice: ((SwitchingNotice?) -> Void)?
     var onStartupRecovery: (() -> Void)?
+    var onSyncWatchdog: (() -> Void)?
 
     /// 状态变化时通知菜单栏刷新
     var onChange: (() -> Void)?
@@ -312,6 +313,7 @@ final class Coordinator {
     func setDisablePhysical(_ on: Bool) {
         cancelAudioRecovery()
         store.config.disablePhysical = on
+        onSyncWatchdog?()
         if on { display.disablePhysicalIfNeeded() } else { display.restorePhysicalNow(override: false) }
         notifyChange()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.notifyChange() }

@@ -90,6 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.onStartupRecovery = { [weak self] in
             self?.switchingOverlay.showStartupRecovery()
         }
+        coordinator.onSyncWatchdog = { [weak self] in
+            self?.registerWatchdog()
+        }
         AboutPage.setUpDebugLabels()
 
         let args = CommandLine.arguments

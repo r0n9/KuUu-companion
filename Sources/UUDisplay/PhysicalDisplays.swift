@@ -38,10 +38,17 @@ enum PhysicalDisplays {
         return ids
     }
 
+    static let maxInvalidAttempts = 3
+    private static let stateLock = NSLock()
+    private static var invalidAttempts: [CGDirectDisplayID: Int] = [:]
+
     /// 先记账再禁用。须在后台队列调用
     static func disable(_ ids: [CGDirectDisplayID]) -> CGError {
         guard let setEnabled, !ids.isEmpty else { return .failure }
-        let merged = Array(Set((pending ?? []) + ids))
+        stateLock.lock()
+        for id in ids { invalidAttempts[id] = nil }
+        stateLock.unlock()
+        let merged = Array(Set((pending ?? []) + ids)).sorted()
         guard (try? JSONEncoder().encode(merged).write(to: markerURL, options: .atomic)) != nil else {
             Log.info("❌ 无法写入物理屏记录，放弃禁用")
             return .failure
@@ -55,24 +62,128 @@ enum PhysicalDisplays {
         }
     }
 
-    /// 按记录重新启用物理屏；成功后删除记录。可在任意进程调用，重复调用无害
+    static func isTimeoutError(_ err: CGError) -> Bool {
+        err == .cannotComplete || err.rawValue == 1014
+    }
+
+    struct RestoreOutcome {
+        let error: CGError
+        let restored: [CGDirectDisplayID]
+        let remaining: [CGDirectDisplayID]
+        let pruned: [CGDirectDisplayID]
+    }
+
+    /// 供生产逻辑与单元测试共用的恢复核心：多屏先尝试单事务整批恢复；
+    /// 非超时失败时降级为逐屏独立事务，避免单个失效 ID（CGError=1001）回滚整批而锁死正常物理屏。
+    static func restore(
+        ids rawIDs: [CGDirectDisplayID],
+        reason: String,
+        maxInvalidAttempts: Int = maxInvalidAttempts,
+        invalidAttemptCounts: inout [CGDirectDisplayID: Int],
+        apply: ((CGDisplayConfigRef?) -> CGError) -> CGError,
+        setEnabled: @escaping (CGDisplayConfigRef?, CGDirectDisplayID, Bool) -> CGError
+    ) -> RestoreOutcome {
+        let ids = Array(Set(rawIDs)).sorted()
+        guard !ids.isEmpty else {
+            return RestoreOutcome(error: .success, restored: [], remaining: [], pruned: [])
+        }
+
+        if ids.count > 1 {
+            let batchErr = apply { cfg in
+                for id in ids {
+                    let error = setEnabled(cfg, id, true)
+                    if error != .success { return error }
+                }
+                return .success
+            }
+            if batchErr == .success {
+                for id in ids { invalidAttemptCounts[id] = nil }
+                return RestoreOutcome(error: .success, restored: ids, remaining: [], pruned: [])
+            }
+            if isTimeoutError(batchErr) {
+                return RestoreOutcome(error: batchErr, restored: [], remaining: ids, pruned: [])
+            }
+        }
+
+        var restored: [CGDirectDisplayID] = []
+        var remaining: [CGDirectDisplayID] = []
+        var pruned: [CGDirectDisplayID] = []
+        var lastError: CGError = .success
+
+        for (index, id) in ids.enumerated() {
+            let err = apply { setEnabled($0, id, true) }
+            if err == .success {
+                invalidAttemptCounts[id] = nil
+                restored.append(id)
+                continue
+            }
+            if isTimeoutError(err) {
+                remaining.append(contentsOf: ids[index...])
+                return RestoreOutcome(error: err, restored: restored, remaining: remaining, pruned: pruned)
+            }
+            if err == .illegalArgument {
+                let count = (invalidAttemptCounts[id] ?? 0) + 1
+                if count >= maxInvalidAttempts {
+                    invalidAttemptCounts[id] = nil
+                    pruned.append(id)
+                } else {
+                    invalidAttemptCounts[id] = count
+                    remaining.append(id)
+                    lastError = err
+                }
+            } else {
+                invalidAttemptCounts[id] = nil
+                remaining.append(id)
+                lastError = err
+            }
+        }
+
+        return RestoreOutcome(error: remaining.isEmpty ? .success : lastError,
+                              restored: restored, remaining: remaining, pruned: pruned)
+    }
+
+    static func resetInvalidAttempts() {
+        stateLock.lock()
+        invalidAttempts.removeAll()
+        stateLock.unlock()
+    }
+
+    /// 按记录重新启用物理屏；成功后删除记录，部分成功时仅保留尚未恢复的 ID。可在任意进程调用，重复调用无害
     @discardableResult
     static func restore(reason: String) -> CGError {
-        guard let ids = pending else { return .success }
+        guard let ids = pending else {
+            resetInvalidAttempts()
+            return .success
+        }
         guard let setEnabled else { return .failure }
-        let err = applyDisplayConfig { cfg in
-            for id in ids {
-                let error = setEnabled(cfg, id, true)
-                if error != .success { return error }
-            }
-            return .success
-        }
-        if err == .success {
+        let sortedIDs = Array(Set(ids)).sorted()
+        let outcome: RestoreOutcome = {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return restore(
+                ids: sortedIDs,
+                reason: reason,
+                invalidAttemptCounts: &invalidAttempts,
+                apply: applyDisplayConfig,
+                setEnabled: setEnabled
+            )
+        }()
+
+        if outcome.remaining.isEmpty {
             try? FileManager.default.removeItem(at: markerURL)
-            Log.info("✅ 已恢复物理屏 \(ids)（\(reason)）")
-            return .success
+        } else if outcome.remaining != sortedIDs {
+            try? JSONEncoder().encode(outcome.remaining).write(to: markerURL, options: .atomic)
         }
-        Log.info("⚠️ 恢复物理屏失败 CGError=\(err.rawValue)（\(reason)），稍后重试")
-        return err
+
+        if !outcome.restored.isEmpty {
+            Log.info("✅ 已恢复物理屏 \(outcome.restored)（\(reason)）")
+        }
+        if !outcome.pruned.isEmpty {
+            Log.info("移除已失效的物理屏记录 \(outcome.pruned)（连续 \(maxInvalidAttempts) 次返回 CGError=1001）")
+        }
+        if outcome.error != .success {
+            Log.info("⚠️ 恢复物理屏失败 CGError=\(outcome.error.rawValue)（\(reason)，待恢复 \(outcome.remaining)），稍后重试")
+        }
+        return outcome.error
     }
 }

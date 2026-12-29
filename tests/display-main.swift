@@ -379,6 +379,45 @@ private final class Driver {
         precondition(Set(DisplaySimulation.creations.map(\.serial)) == Set(VirtualDisplayIdentityPool.serials))
         precondition(Set(DisplaySimulation.creations.map(\.name)) == ["KuUu companion"])
         precondition(DisplaySimulation.releases.count == DisplaySimulation.creations.count)
+
+        // 残留恢复遇到 1001 后应快速重试并收尾；普通非超时失败则应退避，避免高频打扰 WindowServer。
+        let staleRecoveryDriver = try recoveryDriver("stale-1001", origin: [0, 0])
+        PhysicalDisplays.pending = [3, 6]
+        PhysicalDisplays.restoreError = .illegalArgument
+        let staleStartAttempts = PhysicalDisplays.restoreAttempts.count
+        staleRecoveryDriver.manager.recoverIfNeeded()
+        staleRecoveryDriver.until { PhysicalDisplays.restoreAttempts.count >= staleStartAttempts + 2 }
+        let illegalArgGap = PhysicalDisplays.restoreAttempts[staleStartAttempts + 1] - PhysicalDisplays.restoreAttempts[staleStartAttempts]
+        precondition(illegalArgGap < 2.5)
+        PhysicalDisplays.restoreError = .failure
+        let backoffStart = PhysicalDisplays.restoreAttempts.count
+        staleRecoveryDriver.until { PhysicalDisplays.restoreAttempts.count >= backoffStart + 3 }
+        let firstBackoffGap = PhysicalDisplays.restoreAttempts[backoffStart + 1] - PhysicalDisplays.restoreAttempts[backoffStart]
+        let secondBackoffGap = PhysicalDisplays.restoreAttempts[backoffStart + 2] - PhysicalDisplays.restoreAttempts[backoffStart + 1]
+        precondition(firstBackoffGap >= 4.5 && secondBackoffGap >= firstBackoffGap * 1.5,
+                     "Expected exponential backoff on non-1001 restore failures, got \(firstBackoffGap), \(secondBackoffGap)")
+        PhysicalDisplays.restoreError = .success
+        staleRecoveryDriver.manager.restorePhysicalNow()
+        staleRecoveryDriver.until { PhysicalDisplays.pending == nil && staleRecoveryDriver.manager.isSettled }
+        precondition(!FileManager.default.fileExists(atPath: staleRecoveryDriver.directory.appendingPathComponent("session.json").path))
+
+        // 虚拟屏离线时不能禁用物理屏，避免出现零在线显示器的黑屏状态。
+        let safetyDriver = Driver(directory: directory.appendingPathComponent("disable-safety"))
+        try FileManager.default.createDirectory(at: safetyDriver.directory, withIntermediateDirectories: true)
+        safetyDriver.manager.shouldDisablePhysical = { true }
+        safetyDriver.manager.create(a)
+        safetyDriver.settle()
+        precondition(PhysicalDisplays.pending != nil)
+        safetyDriver.disconnect()
+        precondition(PhysicalDisplays.pending == nil)
+        // 模拟虚拟屏已被设为主屏后突然离线，重新开启禁用开关时不应关闭物理屏。
+        DisplaySimulation.nextNeverOnline = true
+        safetyDriver.manager.create(b)
+        safetyDriver.settle()
+        precondition(PhysicalDisplays.pending == nil)
+        safetyDriver.manager.shouldDisablePhysical = { false }
+        safetyDriver.disconnect()
+
         print("PASS: display lifecycle, 30 reconnect cycles, redundant layout avoidance, retained recovery records, timeout protection, health-check backoff, two consecutive successes, manual physical recovery and shutdown")
     }
 }

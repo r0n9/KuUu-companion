@@ -112,9 +112,9 @@ struct AppConfig: Codable {
     /// 远程时关闭物理屏（缺省关闭，在设置里开启；可选类型以兼容旧配置文件）
     var disablePhysical: Bool?
     var shouldDisablePhysical: Bool { disablePhysical ?? false }
-    /// 看门狗（兜底恢复物理屏）缺省关闭，只有用户在设置里开启才安装
+    /// 看门狗（兜底恢复物理屏）：未显式设置时跟随「远程时关闭物理屏」默认开启，用户可手动关闭
     var watchdogEnabled: Bool?
-    var shouldRunWatchdog: Bool { watchdogEnabled ?? false }
+    var shouldRunWatchdog: Bool { watchdogEnabled ?? shouldDisablePhysical }
     /// 是否已看过首次启动功能导览
     var tourShown: Bool?
     /// 启动与定时自动检查更新（缺省开启）

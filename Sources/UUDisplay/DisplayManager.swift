@@ -57,6 +57,7 @@ final class DisplayManager {
     private(set) var recoveryNeedsRestart = false
     private var nextHealthCheckAt = Date.distantPast
     private var nextPhysicalRestoreAt = Date.distantPast
+    private var physicalRestoreDelay: TimeInterval = 5
     private var healthCheckDelay: TimeInterval = 30
     private var healthCheckSuccesses = 0
     static let minLifetime: TimeInterval = 2.5
@@ -134,6 +135,7 @@ final class DisplayManager {
         desired = nil
         failedCfg = nil
         physicalOverride = false
+        physicalRestoreDelay = 5
         nextPhysicalRestoreAt = .distantPast
         if let completion { shutdownCompletion = completion }
         kick()
@@ -144,6 +146,7 @@ final class DisplayManager {
     /// 快捷键 / 菜单 / 关闭开关：立即恢复物理屏，虚拟屏保留
     func restorePhysicalNow(override: Bool = true) {
         if override { physicalOverride = true }
+        physicalRestoreDelay = 5
         nextPhysicalRestoreAt = .distantPast
         kick()
     }
@@ -290,13 +293,32 @@ final class DisplayManager {
         mainSet = vd != nil
     }
 
+    private func recordPhysicalRestoreResult(_ error: CGError) {
+        guard !wedged else { return }
+        if error == .success {
+            physicalRestoreDelay = 5
+            nextPhysicalRestoreAt = .distantPast
+        } else if error == .illegalArgument {
+            // 失效 ID 在 PhysicalDisplays 内确认连续 3 次 1001 后自动剔除，保持短间隔尽快收敛。
+            nextPhysicalRestoreAt = .distantPast
+        } else if error != .cannotComplete && error.rawValue != 1014 {
+            nextPhysicalRestoreAt = now().addingTimeInterval(physicalRestoreDelay)
+            physicalRestoreDelay = min(physicalRestoreDelay * 2, 60)
+        }
+    }
+
     private func step() {
         guard !busy, !shutdownFinished else { return }
         if wedged { return stepProtected() }
 
         // 断开或用户要求恢复时优先处理物理屏，不能被身份等待/失败回收挡住。
         if physicalOff, desired == nil || recovering || physicalOverride || !shouldDisablePhysical() {
-            return runCG(settle: 1.5) { PhysicalDisplays.restore(reason: "远程结束或手动恢复") }
+            guard now() >= nextPhysicalRestoreAt else {
+                return scheduleRetry(at: nextPhysicalRestoreAt)
+            }
+            return runCG(settle: 1.5, after: { [weak self] error in
+                self?.recordPhysicalRestoreResult(error)
+            }) { PhysicalDisplays.restore(reason: "远程结束或手动恢复") }
         }
 
         // 查询失败不能当作“全部离线”，否则可能重用系统仍占用的序列号。
@@ -439,7 +461,7 @@ final class DisplayManager {
         }
 
         let wantOff = shouldDisablePhysical() && !physicalOverride
-        if wantOff, !physicalOff, let id = vd?.displayID {
+        if wantOff, !physicalOff, mainSet, let id = vd?.displayID, online.contains(id) {
             let physical = onlineIDs.filter { !DisplayManager.isVirtual($0) }
             if !physical.isEmpty {
                 return runCG(settle: 1.5) {
@@ -450,7 +472,12 @@ final class DisplayManager {
             }
         }
         if !wantOff, physicalOff {
-            return runCG(settle: 1.5) { PhysicalDisplays.restore(reason: "手动恢复") }
+            guard now() >= nextPhysicalRestoreAt else {
+                return scheduleRetry(at: nextPhysicalRestoreAt)
+            }
+            return runCG(settle: 1.5, after: { [weak self] error in
+                self?.recordPhysicalRestoreResult(error)
+            }) { PhysicalDisplays.restore(reason: "手动恢复") }
         }
         // 完整切屏流程收敛后，才把本次连续故障计数清零。
         if mainSet, DisplayManager.same(current, want) { automaticRecoveryAttempts = 0 }
