@@ -48,7 +48,7 @@ enum UpdaterTests {
           "tag_name": "v1.3.0-r0n9",
           "name": "KuUu companion 1.3.0-r0n9",
           "body": "<!-- uuyc-upgrade-permissions:start -->\\n> warning\\n<!-- uuyc-upgrade-permissions:end -->\\n\\n## 更新内容\\n- 修复若干问题",
-          "html_url": "https://github.com/r0n9/UUyc-companion/releases/tag/v1.3.0-r0n9",
+          "html_url": "https://github.com/r0n9/KuUu-companion/releases/tag/v1.3.0-r0n9",
           "draft": false,
           "prerelease": false,
           "published_at": "2026-12-20T00:00:00Z",

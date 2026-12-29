@@ -24,7 +24,7 @@ private struct OpenSource: Identifiable {
 }
 
 private enum AboutInfo {
-    static let repository = "https://github.com/r0n9/UUyc-companion"
+    static let repository = "https://github.com/r0n9/KuUu-companion"
     static let kukuWebsite = "https://remote.kukuvm.com/"
     static let uuWebsite = "https://uuyc.163.com/"
     static let maintainer: [ExternalLink] = [

@@ -8,7 +8,7 @@
 
 画面铺满、没有黑边、文字清晰；断开后一切恢复原样。可选自动关闭其他屏幕，告别远程时Dock栏和窗口跑不见。
 
-[![维护版本](https://img.shields.io/badge/r0n9-1.2.0--r0n9-blue)](https://github.com/r0n9/UUyc-companion/releases)
+[![维护版本](https://img.shields.io/badge/r0n9-1.2.0--r0n9-blue)](https://github.com/r0n9/KuUu-companion/releases)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-%E6%94%AF%E6%8C%81-success)
 [![许可证 MIT](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-green)](LICENSE)
@@ -74,7 +74,7 @@
 
 ## 下载
 
-前往本仓库的 **[Releases 页面](https://github.com/r0n9/UUyc-companion/releases)**，选择最新发布的 DMG（如 `KuUu-companion-<版本号>.dmg`，旧版为 `UUyc-companion-1.1.4-r0n9.dmg`）。
+前往本仓库的 **[Releases 页面](https://github.com/r0n9/KuUu-companion/releases)**，选择最新发布的 DMG（如 `KuUu-companion-<版本号>.dmg`，旧版为 `UUyc-companion-1.1.4-r0n9.dmg`）。
 
 ## 安装
 
@@ -290,11 +290,11 @@ python3 scripts/reconnect-audio.py --device <目标Mac的设备ID>
 需要 macOS 14 以上和 Xcode 命令行工具（Swift 6.2 或更新版本）：
 
 ```bash
-git clone https://github.com/r0n9/UUyc-companion.git
+git clone https://github.com/r0n9/KuUu-companion.git
 ```
 
 ```bash
-cd UUyc-companion && SIGN_IDENTITY=- scripts/build-app.sh
+cd KuUu-companion && SIGN_IDENTITY=- scripts/build-app.sh
 ```
 
 生成的 App 在 `build/KuUu companion.app`。加上 `--install` 参数会安装到「应用程序」文件夹并打开。

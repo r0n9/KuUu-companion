@@ -160,7 +160,7 @@ struct GitHubReleasePayload: Decodable {
 }
 
 enum UpdateParser {
-    static let defaultRepository = "r0n9/UUyc-companion"
+    static let defaultRepository = "r0n9/KuUu-companion"
     static let latestReleaseAPI = URL(string: "https://api.github.com/repos/\(defaultRepository)/releases/latest")!
     static let releasesPageURL = URL(string: "https://github.com/\(defaultRepository)/releases")!
 
