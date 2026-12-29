@@ -7,4 +7,7 @@ dist/
 __pycache__/
 scripts/video
 docs/video
+docs/signing/
+*.p12
+*.key
 *.md
